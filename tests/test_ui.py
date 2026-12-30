@@ -42,7 +42,9 @@ def test_scene_add_connect_duplicate_delete_layout(app):
     scene = FlowScene(wf, {"default_type_engine": "pydirectinput"})
     start = wf.start_node().id
     a = scene.add_node("type_text", after=start)
-    assert wf.nodes[a].params["engine"] == "pydirectinput"
+    from autopilot.services import input_control as ic
+    # The default engine is applied where it exists; macOS keeps PyAutoGUI.
+    assert wf.nodes[a].params["engine"] == ("pydirectinput" if ic.available("pydirectinput") else "pyautogui")
     assert wf.next_node(start, "next").id == a
     b = scene.add_node("wait", pos=QPointF(300, 300))
     scene.connect_nodes(a, "success", b)

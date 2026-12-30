@@ -606,6 +606,9 @@ class FlowScene(QGraphicsScene):
             return None
         node = Node(id=new_id("n_"), type=type_id, title=cls.name, params=cls.defaults())
         t_eng, m_eng = self.settings.get("default_type_engine"), self.settings.get("default_mouse_engine")
+        from ..services import input_control as ic
+        t_eng = t_eng if t_eng and ic.available(t_eng) else None   # e.g. PyDirectInput on macOS
+        m_eng = m_eng if m_eng and ic.available(m_eng) else None
         if type_id == "type_text" and t_eng:
             node.params["engine"] = t_eng
         elif type_id in ("find_widget", "mouse") and m_eng:

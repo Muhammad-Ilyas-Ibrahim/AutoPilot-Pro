@@ -13,14 +13,18 @@ from PyQt5.QtWidgets import (QAbstractButton, QAbstractItemView, QButtonGroup, Q
                              QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTimeEdit, QVBoxLayout,
                              QWidget)
 
-from .. import APP_NAME, APP_TAGLINE, __version__, paths
+from .. import APP_NAME, APP_TAGLINE, __version__, compat, paths
 from ..services import browser as br
 from ..services import input_control as ic
 from ..services import scheduler as sched
 from . import icons, theme
 from .inspector import day_button_style
 from .log_panel import STATUS_TONE, LogView, fmt_duration
+from .widgets import fill_combo
 from .widgets import (EmptyState, fit_to_screen, IconBadge, StatusPill, ToggleSwitch, button, divider, hbox, label, set_icon, tool_button, vbox)
+
+# Where the background icon lives: the Windows tray or the macOS menu bar.
+TRAY = "menu bar" if compat.IS_MAC else "tray"
 
 
 def page_header(title: str, subtitle: str, *actions) -> QHBoxLayout:
@@ -224,7 +228,7 @@ class ScheduleDialog(QDialog):
         s = self._collect()
         text = f"<b>{sched.describe(s)}</b>"
         if k == "startup":
-            text += ("<br>AutoPilot Pro will start with Windows (minimised to the tray) and run this automation "
+            text += (f"<br>AutoPilot Pro will start with {compat.OS_NAME} (minimised to the {TRAY}) and run this automation "
                      "when the day and time match - exactly like a startup batch check.")
         else:
             nr = sched.next_run(s)
@@ -271,7 +275,7 @@ class SchedulesPage(QWidget):
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._menu)
         self.empty = EmptyState("calendar", "No schedules yet",
-                                "Run automations automatically: at Windows login, on weekdays, at set times or on "
+                                f"Run automations automatically: at {compat.OS_NAME} login, on weekdays, at set times or on "
                                 "an interval - with active hours like 10:45–12:15.",
                                 button("Create a schedule", "plus", "primary", slot=self.new_requested.emit))
         self.edit_btn = button("Edit", "edit", slot=lambda: self._sel(self.edit_requested))
@@ -333,13 +337,13 @@ class SchedulesPage(QWidget):
             self.table.setItem(r, 2, QTableWidgetItem(names.get(s.workflow_id, "⚠ missing workflow")))
             self.table.setItem(r, 3, QTableWidgetItem(sched.describe(s)))
             nr = sched.next_run(s)
-            nxt = ("At next Windows login" if s.enabled else "–") if s.kind == "startup" else \
+            nxt = (f"At next {compat.OS_NAME} login" if s.enabled else "–") if s.kind == "startup" else \
                 (nr.strftime("%a %d %b, %H:%M") if nr else "–")
             self.table.setItem(r, 4, QTableWidgetItem(nxt))
             last = dt.datetime.fromtimestamp(s.last_run).strftime("%d %b, %H:%M") if s.last_run else "Never"
             self.table.setItem(r, 5, QTableWidgetItem(last + (f"  ·  {s.last_status}" if s.last_status else "")))
             self.table.setRowHeight(r, 44)
-        self.status.setText("Starts with Windows: " + ("yes" if startup_registered else "no"))
+        self.status.setText(f"Starts with {compat.OS_NAME}: " + ("yes" if startup_registered else "no"))
 
 
 # ===================================================================== logs
@@ -526,8 +530,8 @@ class SettingsPage(QWidget):
                            self._row("Bot name", self.botname)))
 
         # automation
-        self.type_engine = self._combo("default_type_engine", ic.TYPE_ENGINES)
-        self.mouse_engine = self._combo("default_mouse_engine", ic.ENGINES)
+        self.type_engine = self._combo("default_type_engine", ic.TYPE_ENGINES, ic.UNAVAILABLE)
+        self.mouse_engine = self._combo("default_mouse_engine", ic.ENGINES, ic.UNAVAILABLE)
         self.step = QDoubleSpinBox()
         self.step.setRange(0, 5)
         self.step.setDecimals(2)
@@ -544,10 +548,10 @@ class SettingsPage(QWidget):
 
         # startup
         col.addWidget(card(label("Startup & background", "H3"),
-                           self._toggle("launch_at_login", "Start AutoPilot Pro when I sign in to Windows (tray)"),
-                           self._toggle("close_to_tray", "Closing the window keeps AutoPilot Pro running in the tray"),
+                           self._toggle("launch_at_login", f"Start AutoPilot Pro when I sign in to {compat.OS_NAME} ({TRAY})"),
+                           self._toggle("close_to_tray", f"Closing the window keeps AutoPilot Pro running in the {TRAY}"),
                            self._toggle("autosave", "Save workflow changes automatically"),
-                           label("Startup schedules register AutoPilot Pro with Windows automatically.", "Subtle", wrap=True)))
+                           label(f"Startup schedules register AutoPilot Pro with {compat.OS_NAME} automatically.", "Subtle", wrap=True)))
 
         # browsers
         rows = []
@@ -602,18 +606,19 @@ class SettingsPage(QWidget):
         setattr(self, f"t_{key}", t)
         return hbox(t, QLabel(text), None, spacing=12)
 
-    def _combo(self, key, options) -> QComboBox:
+    def _combo(self, key, options, disabled=None) -> QComboBox:
         c = QComboBox()
-        for v, t in options:
-            c.addItem(t, v)
-        c.setCurrentIndex(max(0, c.findData(self.settings.get(key))))
+        fill_combo(c, options, disabled, self.settings.get(key))
         c.currentIndexChanged.connect(lambda _: self.changed.emit(key, c.currentData()))
         return c
 
     def _browse(self, edit, key):
-        f, _ = QFileDialog.getOpenFileName(self, "Browser executable", "", "Programs (*.exe)")
+        if compat.IS_MAC:
+            f, _ = QFileDialog.getOpenFileName(self, "Browser application", "/Applications", "Applications (*.app)")
+        else:
+            f, _ = QFileDialog.getOpenFileName(self, "Browser executable", "", "Programs (*.exe)")
         if f:
-            edit.setText(f.replace("/", "\\"))
+            edit.setText(f if compat.IS_MAC else f.replace("/", "\\"))
             self.changed.emit(f"{key}_path", edit.text())
 
     def _test_webhook(self):
@@ -640,14 +645,15 @@ class AboutPage(QWidget):
         ver = label(f"Version {__version__}  ·  {APP_TAGLINE}", "Muted")
         body = label("A visual desktop automation builder. Chain browser, vision, keyboard, mouse and Discord steps "
                      "into flows with branches, retries and error handling - then run them on demand, on a "
-                     "schedule or at Windows startup.", wrap=True)
+                     f"schedule or at {compat.OS_NAME} startup.", wrap=True)
         body.setMaximumWidth(640)
         tech = label("Built with PyQt5 · PyAutoGUI · PyDirectInput · OpenCV · Pillow · Requests", "Subtle")
-        shortcuts = QLabel(
+        shortcuts = QLabel((
             "<b>Keyboard shortcuts</b><br>"
             "Ctrl+N new workflow · Ctrl+S save · Ctrl+O open/import · F5 run · Shift+F5 stop · F6 pause/resume<br>"
             "Ctrl+V paste screenshot (into the selected step, or as a new Find Widget step)<br>"
-            "Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicate step · Delete remove · Ctrl+0 fit to view · Ctrl+L tidy layout")
+            "Ctrl+Z / Ctrl+Y undo / redo · Ctrl+D duplicate step · Delete remove · Ctrl+0 fit to view · Ctrl+L tidy layout"
+        ).replace("Ctrl+", f"{compat.MOD_LABEL}+"))
         shortcuts.setObjectName("InfoBox")
         shortcuts.setWordWrap(True)
         shortcuts.setMaximumWidth(640)

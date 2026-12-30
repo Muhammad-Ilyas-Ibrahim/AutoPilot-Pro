@@ -26,6 +26,8 @@ class Field:
           hotkey | webhook | file | folder | info
     visible_if: {param_key: [allowed values]} - field shown only when every
           referenced param currently holds one of the allowed values.
+    disabled_options: {choice value: reason} - options listed but not selectable
+          on this operating system (e.g. PyDirectInput on macOS).
     """
     key: str
     label: str
@@ -42,6 +44,7 @@ class Field:
     placeholder: str = ""
     visible_if: Dict[str, Sequence[Any]] = dc_field(default_factory=dict)
     section: str = ""
+    disabled_options: Dict[Any, str] = dc_field(default_factory=dict)
 
     def is_visible(self, params: Dict) -> bool:
         for k, allowed in self.visible_if.items():

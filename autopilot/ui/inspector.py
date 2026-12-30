@@ -10,12 +10,14 @@ from PyQt5.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QHB
                              QPushButton, QScrollArea, QSpinBox, QStackedWidget,
                              QTabBar, QTimeEdit, QToolButton, QVBoxLayout, QWidget)
 
+from .. import compat
 from ..core.action import TAB_ADVANCED, TAB_ERRORS, TAB_GENERAL, Field, get_action
 from ..core.workflow import Workflow
 from ..services import browser as br
 from ..services import storage
 from ..actions import conditions as cond
 from . import capture, icons, theme
+from .widgets import fill_combo
 from .widgets import (DurationEdit, IconBadge, SliderField, ToggleSwitch, button, clear_layout, divider,
                       hbox, icon_label, label, set_icon, tool_button, vbox)
 
@@ -40,8 +42,8 @@ class ImageField(QWidget):
 
         self.b_change = button("Change Image" if not compact else "", "image", tooltip="Choose an image file",
                                slot=self._browse)
-        self.b_paste = button("Paste (Ctrl+V)" if not compact else "", "clipboard",
-                              tooltip="Paste a screenshot from the clipboard (Ctrl+V)", slot=self.paste)
+        self.b_paste = button(f"Paste ({compat.MOD_LABEL}+V)" if not compact else "", "clipboard",
+                              tooltip=f"Paste a screenshot from the clipboard ({compat.MOD_LABEL}+V)", slot=self.paste)
         self.b_capture = button("Capture Screen" if not compact else "", "camera",
                                 tooltip="Select the widget directly on screen", slot=self._capture)
         self.b_crop = tool_button("crop", "Crop image", slot=self._crop)
@@ -71,7 +73,7 @@ class ImageField(QWidget):
             self._narrow = narrow
             side = 92 if narrow else 116
             self.preview.setFixedSize(QSize(side + (30 if narrow else 60), side))
-            for b, t in ((self.b_change, "Change Image"), (self.b_paste, "Paste (Ctrl+V)"),
+            for b, t in ((self.b_change, "Change Image"), (self.b_paste, f"Paste ({compat.MOD_LABEL}+V)"),
                          (self.b_capture, "Capture Screen")):
                 b.setText("" if narrow else t)
             self._render()
@@ -100,7 +102,7 @@ class ImageField(QWidget):
             self.b_clear.setEnabled(True)
         else:
             self.preview.setPixmap(icons.pixmap("upload-image", pal.text_subtle, 28))
-            self.meta.setText("No image yet - paste with Ctrl+V" if not self.compact else "No image")
+            self.meta.setText(f"No image yet - paste with {compat.MOD_LABEL}+V" if not self.compact else "No image")
             self.preview.setToolTip("Click to choose an image")
             self.b_crop.setEnabled(False)
             self.b_clear.setEnabled(bool(self.value))
@@ -116,7 +118,9 @@ class ImageField(QWidget):
         if not name:
             QMessageBox.information(self, "Paste image",
                                     "The clipboard does not contain an image.\n\n"
-                                    "Tip: press Win+Shift+S to snip a part of the screen, then Ctrl+V here.")
+                                    + ("Tip: press Cmd+Ctrl+Shift+4 to snip a part of the screen, then Cmd+V here."
+                                     if compat.IS_MAC else
+                                     "Tip: press Win+Shift+S to snip a part of the screen, then Ctrl+V here."))
             return False
         self.set_value(name, emit=True)
         return True
@@ -420,10 +424,9 @@ class FieldRow(QWidget):
             return w
         if k == "choice":
             w = QComboBox()
-            for val, text in f.options:
-                w.addItem(text, val)
-            idx = w.findData(v)
-            w.setCurrentIndex(max(0, idx))
+            fill_combo(w, f.options, f.disabled_options, v)
+            if v in f.disabled_options:
+                w.setToolTip(f.disabled_options[v] + " This step runs with PyAutoGUI here.")
             w.currentIndexChanged.connect(lambda _: self._emit(w.currentData()))
             return w
         if k == "slider":
@@ -467,8 +470,12 @@ class FieldRow(QWidget):
             presets.setToolTip("Common keys")
             presets.setPopupMode(QToolButton.InstantPopup)
             m = QMenu(presets)
-            for key in ["enter", "tab", "esc", "space", "backspace", "ctrl+a", "ctrl+c", "ctrl+v", "ctrl+l",
-                        "ctrl+t", "ctrl+w", "ctrl+tab", "alt+tab", "alt+f4", "win+d", "f5", "up", "down"]:
+            presets_list = (["enter", "tab", "esc", "space", "backspace", "cmd+a", "cmd+c", "cmd+v", "cmd+l",
+                             "cmd+t", "cmd+w", "ctrl+tab", "cmd+tab", "cmd+q", "cmd+r", "up", "down"]
+                            if compat.IS_MAC else
+                            ["enter", "tab", "esc", "space", "backspace", "ctrl+a", "ctrl+c", "ctrl+v", "ctrl+l",
+                             "ctrl+t", "ctrl+w", "ctrl+tab", "alt+tab", "alt+f4", "win+d", "f5", "up", "down"])
+            for key in presets_list:
                 m.addAction(key, lambda key=key: e.setText(key))
             presets.setMenu(m)
             box = QWidget()
@@ -663,7 +670,7 @@ class Inspector(QFrame):
         lay.addLayout(hbox(run, sched, None))
         tips = QLabel("<b>Quick tips</b><br>• Select a step, then use the toolbar to add the next step after it."
                       "<br>• Drag from a step's bottom port to connect it."
-                      "<br>• Press <b>Ctrl+V</b> with a screenshot on the clipboard to create a Find Widget step."
+                      f"<br>• Press <b>{compat.MOD_LABEL}+V</b> with a screenshot on the clipboard to create a Find Widget step."
                       "<br>• Wheel to zoom, middle-drag or Space+drag to pan.")
         tips.setObjectName("InfoBox")
         tips.setWordWrap(True)

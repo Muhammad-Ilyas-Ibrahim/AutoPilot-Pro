@@ -1,6 +1,7 @@
 """Keyboard and mouse actions."""
 from __future__ import annotations
 
+from .. import compat
 from ..core.action import Action, ActionResult, Field, TAB_ADVANCED, register, short
 from ..services import input_control as ic
 
@@ -17,10 +18,11 @@ class TypeTextAction(Action):
     fields = [
         Field("text", "Text to type", "multiline", "", placeholder="Text… ({date}, {time} and variables allowed)"),
         Field("engine", "Typing engine", "choice", "pyautogui", options=ic.TYPE_ENGINES,
-              help="PyDirectInput sends hardware scan codes - use it where PyAutoGUI is ignored."),
+              help="PyDirectInput sends hardware scan codes - use it where PyAutoGUI is ignored.",
+              disabled_options=ic.UNAVAILABLE),
         Field("interval", "Delay between keystrokes", "float", 0.03, minimum=0, maximum=5, step=0.01,
               decimals=3, suffix=" s", visible_if={"engine": ["pyautogui", "pydirectinput"]}),
-        Field("clear_first", "Clear existing text first (Ctrl+A, Delete)", "bool", False),
+        Field("clear_first", f"Clear existing text first ({compat.MOD_LABEL}+A, Delete)", "bool", False),
         Field("press_enter", "Press Enter after typing", "bool", False),
         Field("expand", "Expand {placeholders}", "bool", True, TAB_ADVANCED),
     ]
@@ -32,12 +34,15 @@ class TypeTextAction(Action):
 
     def execute(self, ctx, params):
         engine = params.get("engine", "pyautogui")
+        if not ic.available(engine):
+            ctx.log("warning", f"{ic.UNAVAILABLE[engine]} Typing with PyAutoGUI instead.")
+            engine = "pyautogui"
         text = params.get("text", "")
         if params.get("expand", True):
             text = ctx.render(text)
         key_engine = "pyautogui" if engine == "clipboard" else engine
         if params.get("clear_first"):
-            ic.hotkey(["ctrl", "a"], key_engine)
+            ic.hotkey([compat.MOD, "a"], key_engine)
             ic.press("delete", engine=key_engine)
         ic.type_text(text, engine, float(params.get("interval") or 0), check=ctx.check)
         if params.get("press_enter"):
@@ -56,10 +61,12 @@ class HotkeyAction(Action):
     outputs = [("success", "Next"), ("failure", "Fail")]
     fields = [
         Field("keys", "Key / shortcut", "hotkey", "enter",
-              help="Examples: enter, tab, ctrl+l, alt+f4, ctrl+shift+t, win+d"),
+              help=("Examples: enter, tab, cmd+l, cmd+q, cmd+shift+t, option+tab" if compat.IS_MAC else
+                    "Examples: enter, tab, ctrl+l, alt+f4, ctrl+shift+t, win+d")),
         Field("presses", "Repeat", "int", 1, minimum=1, maximum=500, suffix=" ×"),
         Field("interval", "Delay between presses", "duration", 0.1),
-        Field("engine", "Keyboard engine", "choice", "pyautogui", options=ic.ENGINES),
+        Field("engine", "Keyboard engine", "choice", "pyautogui", options=ic.ENGINES,
+              disabled_options=ic.UNAVAILABLE),
     ]
 
     @classmethod
@@ -107,7 +114,8 @@ class MouseAction(Action):
               visible_if={"op": ["scroll"]}),
         Field("point2", "Drag to", "point", None, visible_if={"op": ["drag"]}),
         Field("duration", "Movement time", "duration", 0.3),
-        Field("engine", "Mouse engine", "choice", "pyautogui", TAB_ADVANCED, options=ic.ENGINES),
+        Field("engine", "Mouse engine", "choice", "pyautogui", TAB_ADVANCED, options=ic.ENGINES,
+              disabled_options=ic.UNAVAILABLE),
     ]
 
     @classmethod

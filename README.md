@@ -1,11 +1,42 @@
 # AutoPilot Pro
 
-A visual desktop automation builder for Windows, written in Python and PyQt5.
+A visual desktop automation builder for Windows and macOS, written in Python and PyQt5.
 You chain steps into a flow on a canvas: open URLs in a chosen Chrome profile, find widgets on screen,
 click, type, watch for changes and send Discord messages. Flows can branch, retry and handle errors.
 You can run them on demand, on a schedule or when Windows starts. You don't write any code or batch files.
 
-## Run
+## Install
+
+Download from the GitHub **Releases** page. Python is not needed.
+
+| System | File | How |
+|---|---|---|
+| Windows 10/11 | `AutoPilotPro-<ver>-win64-setup.exe` | Run the installer. It installs for your user (no admin needed), adds a Start menu entry and an uninstaller. |
+| Windows, portable | `AutoPilotPro-<ver>-win64.zip` | Unzip anywhere and run `AutoPilotPro.exe`. |
+| Mac with Apple silicon (M1 and later) | `AutoPilotPro-<ver>-macos-arm64.dmg` | Open the dmg and drag **AutoPilot Pro** to Applications. |
+| Mac with Intel | `AutoPilotPro-<ver>-macos-intel.dmg` | Same as above. |
+
+**First launch on macOS.** The app is not notarised by Apple, so the first time you open it, Control-click
+it in Applications, choose **Open**, then click **Open** again. On macOS 15 or later, use
+System Settings → Privacy & Security → **Open Anyway**. Then allow AutoPilot Pro under System Settings →
+Privacy & Security → **Accessibility** (mouse and keyboard) and **Screen Recording** (finding widgets), and
+reopen it. The app reminds you if a permission is missing.
+
+### Windows and macOS differences
+
+Everything works on Windows exactly as before. On macOS:
+
+| Feature | macOS |
+|---|---|
+| PyDirectInput engine (typing, keys, mouse) | **Disabled**: it uses Windows DirectInput. It is shown greyed out as "Windows only". A step made on Windows that uses it runs with PyAutoGUI and logs a warning. |
+| Clipboard paste, "Clear existing text first", "Reuse current tab" | Use ⌘ instead of Ctrl. |
+| Press Keys | `cmd`, `win` and `super` mean ⌘; `option`/`alt` mean ⌥. `ctrl` stays Control. |
+| Find Widget / screenshots / Watch for change | Main display only. Retina captures are scaled to screen points, so found positions click correctly. |
+| Start at login / startup schedules | A login item (`~/Library/LaunchAgents/com.autopilotpro.startup.plist`). |
+| Integrated title bar | Native macOS window frame. |
+| Background icon | Menu bar instead of the system tray. |
+
+## Run from source
 
 ```bat
 pip install -r requirements.txt
@@ -13,8 +44,7 @@ python main.py
 ```
 
 You can also double-click **`AutoPilot Pro.bat`**, which starts the app without a console window.
-Or download the packaged build from the GitHub **Releases** page: unzip it and run `AutoPilotPro.exe`.
-Python is not needed for the packaged build.
+On macOS use `python3 main.py`. The first time, macOS asks for the Accessibility and Screen Recording permissions.
 
 The **Zoom Meeting Joiner** sample reads its meeting link from `samples/zoom_url.txt`.
 That file is private, because the link contains the meeting password, so it is git-ignored and never packaged.
@@ -106,7 +136,8 @@ A run that comes due while another is active is queued.
 
 ## Data
 
-Everything is stored in `%APPDATA%\AutoPilotPro`:
+Everything is stored in `%APPDATA%\AutoPilotPro` (Windows) or `~/Library/Application Support/AutoPilotPro` (macOS).
+Uninstalling keeps this folder, so your workflows survive a reinstall.
 
 * `workflows/*.json` — one readable JSON file per workflow
 * `assets/` — reference images
@@ -126,11 +157,13 @@ autopilot/
   core/        workflow graph model, action plugin API (Field schema), Qt-free engine, run context
   actions/     built-in steps (flow, browser, vision, input, notify, system) – one class each
   services/    vision (OpenCV), input_control (pyautogui/pydirectinput), browser profiles,
-               discord, storage (repo/settings/history), scheduler rules, Windows startup
+               discord, storage (repo/settings/history), scheduler rules, login startup
+  compat.py    what the OS supports (Windows-only features shown disabled on macOS)
   ui/          theme tokens + QSS, SVG icon set, canvas, inspector, panels, pages, run manager
 main.py        entry point (GUI, --startup, --run)
 tests/         pytest suite (engine, conditions, scheduler, storage, services with fakes, off-screen UI)
-tools/build.py PyInstaller onedir build (version stamp, icon, zip)
+tools/build.py PyInstaller build: Windows installer + zip, macOS .app + .dmg
+installer/     Inno Setup script for the Windows installer
 ```
 
 * The **engine** is plain Python with no Qt dependency. It runs on a `QThread`, and progress reaches the UI
@@ -195,8 +228,8 @@ The pre-commit hooks:
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `.github/workflows/pre-commit.yml` | push to any branch, pull requests | Runs every pre-commit hook, including the tests, on Windows with Python 3.12 and 3.13 |
-| `.github/workflows/release.yml` | **only** a pushed tag `v*` | Tests → onedir build → exe smoke test → artifact + GitHub Release with the zip |
+| `.github/workflows/pre-commit.yml` | push to any branch, pull requests | Runs every pre-commit hook, including the tests, on Windows with Python 3.12 and 3.13, plus the tests on macOS |
+| `.github/workflows/release.yml` | **only** a pushed tag `v*` | Windows: tests → build → exe and installer smoke tests. macOS (Apple silicon and Intel): tests → .app → smoke test → dmg. Then one GitHub Release with the installer, zip and both dmgs |
 
 To release:
 
@@ -214,4 +247,10 @@ To build locally:
 python tools\build.py
 ```
 
-This produces `dist\AutoPilotPro\AutoPilotPro.exe` and `dist\AutoPilotPro-<version>-win64.zip`.
+On Windows this produces `dist\AutoPilotPro\AutoPilotPro.exe`, `dist\AutoPilotPro-<version>-win64.zip` and,
+if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed (`winget install JRSoftware.InnoSetup`),
+the installer `dist\AutoPilotPro-<version>-win64-setup.exe`.
+
+On a Mac, `python3 tools/build.py` produces `dist/AutoPilot Pro.app` and
+`dist/AutoPilotPro-<version>-macos-<arm64|intel>.dmg` for the Mac's own architecture.
+A Mac cannot build the Windows files and Windows cannot build the Mac ones. CI builds all of them.

@@ -12,7 +12,37 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from autopilot import APP_ID, APP_NAME, paths  # noqa: E402
+from autopilot import APP_ID, APP_NAME, compat, paths  # noqa: E402
+
+
+def check_mac_permissions(win, settings) -> None:
+    """macOS blocks mouse/keyboard control and screen capture until the user allows them."""
+    missing = compat.mac_missing_permissions()
+    if not missing or settings.get("mac_skip_permission_check"):
+        return
+    from PyQt5.QtCore import QUrl
+    from PyQt5.QtGui import QDesktopServices
+    from PyQt5.QtWidgets import QMessageBox
+
+    if "Screen Recording" in missing:
+        compat.mac_request_screen_recording()   # adds AutoPilot Pro to the list in System Settings
+    box = QMessageBox(win)
+    box.setIcon(QMessageBox.Information)
+    box.setWindowTitle(f"{APP_NAME} needs permission")
+    box.setText(f"To automate your Mac, {APP_NAME} needs: <b>{' and '.join(missing)}</b>.")
+    box.setInformativeText(
+        "Open System Settings → Privacy & Security, switch AutoPilot Pro on under "
+        + " and ".join(missing) + ", then quit and reopen AutoPilot Pro.\n\n"
+        "Accessibility lets it move the mouse and type; Screen Recording lets it find widgets on screen.")
+    open_btn = box.addButton("Open System Settings", QMessageBox.AcceptRole)
+    box.addButton("Later", QMessageBox.RejectRole)
+    never = box.addButton("Don't remind me", QMessageBox.DestructiveRole)
+    box.exec_()
+    if box.clickedButton() is open_btn:
+        QDesktopServices.openUrl(QUrl(compat.MAC_PRIVACY_PANES[missing[0]]))
+    elif box.clickedButton() is never:
+        settings["mac_skip_permission_check"] = True
+        settings.save()
 
 
 def run_headless(ref: str) -> int:
@@ -58,7 +88,7 @@ def run_headless(ref: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog=APP_NAME)
-    ap.add_argument("--startup", action="store_true", help="launched by Windows at login")
+    ap.add_argument("--startup", action="store_true", help="launched by the system at login")
     ap.add_argument("--run", metavar="WORKFLOW", help="run a workflow (name or id) without the UI")
     args, _ = ap.parse_known_args()
     if args.run:
@@ -93,7 +123,7 @@ def main() -> int:
     from PyQt5.QtNetwork import QLocalServer, QLocalSocket
     import zlib
     # One instance per user *and* data folder (portable copies can run side by side).
-    key = f"{APP_ID}-{os.environ.get('USERNAME', 'user')}-{zlib.crc32(str(paths.DATA_DIR).lower().encode()):08x}"
+    key = f"{APP_ID}-{os.environ.get('USERNAME') or os.environ.get('USER', 'user')}-{zlib.crc32(str(paths.DATA_DIR).lower().encode()):08x}"
     sock = QLocalSocket()
     sock.connectToServer(key)
     if sock.waitForConnected(300):
@@ -141,6 +171,9 @@ def main() -> int:
         pass  # stay in the tray; schedules run in the background
     else:
         win.show()
+    if compat.IS_MAC:
+        from PyQt5.QtCore import QTimer
+        QTimer.singleShot(1200, lambda: check_mac_permissions(win, settings))
     return app.exec_()
 
 

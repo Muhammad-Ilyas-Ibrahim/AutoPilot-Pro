@@ -13,11 +13,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
-from .. import paths
+from .. import compat, paths
 from .storage import _atomic_write
 
 KINDS = [
-    ("startup", "At Windows startup / login"),
+    ("startup", f"At {compat.OS_NAME} startup / login"),
     ("once", "Once, at a specific date and time"),
     ("daily", "Every day"),
     ("weekly", "On selected days of the week"),

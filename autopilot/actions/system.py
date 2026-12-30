@@ -1,10 +1,13 @@
 """System and data actions: screenshot, run program, log, set variable."""
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
+import sys
 import time
 
+from .. import compat
 from ..core.action import Action, ActionResult, Field, TAB_ADVANCED, register, short
 
 
@@ -44,7 +47,8 @@ class RunProgramAction(Action):
     color = "#475467"
     description = "Start an application or command"
     fields = [
-        Field("program", "Program / file", "file", "", placeholder=r"C:\Path\app.exe"),
+        Field("program", "Program / file", "file", "",
+              placeholder="/Applications/App.app" if compat.IS_MAC else r"C:\Path\app.exe"),
         Field("arguments", "Arguments", "text", ""),
         Field("cwd", "Working folder", "folder", "", TAB_ADVANCED),
         Field("wait", "Wait for it to exit", "bool", False),
@@ -55,7 +59,10 @@ class RunProgramAction(Action):
 
     @classmethod
     def summary(cls, p):
-        return short((p.get("program") or "No program").split("\\")[-1], 30)
+        prog = p.get("program") or "No program"
+        if compat.IS_MAC:
+            return short(prog.rstrip("/").split("/")[-1], 30)
+        return short(prog.split("\\")[-1], 30)
 
     def execute(self, ctx, params):
         prog = ctx.render(params.get("program", "")).strip()
@@ -63,15 +70,23 @@ class RunProgramAction(Action):
             raise ValueError("No program specified")
         args = ctx.render(params.get("arguments", ""))
         cwd = params.get("cwd") or None
-        if params.get("shell"):
+        if sys.platform == "darwin" and prog.rstrip("/").endswith(".app") and not params.get("shell"):
+            # An app bundle is a folder: start it through LaunchServices (-W waits for it to quit).
+            cmd = ["open"] + (["-W"] if params.get("wait") else []) + ["-a", prog]
+            if args:
+                cmd += ["--args"] + shlex.split(args)
+            proc = subprocess.Popen(cmd, cwd=cwd)
+        elif params.get("shell"):
             proc = subprocess.Popen(f'"{prog}" {args}', shell=True, cwd=cwd)
         else:
-            cmd = [prog] + (shlex.split(args, posix=False) if args else [])
+            cmd = [prog] + (shlex.split(args, posix=not compat.IS_WINDOWS) if args else [])
             try:
                 proc = subprocess.Popen(cmd, cwd=cwd)
             except OSError:
-                import os
-                os.startfile(prog)   # documents, shortcuts, URLs
+                if compat.IS_WINDOWS:
+                    os.startfile(prog)   # documents, shortcuts, URLs
+                else:
+                    subprocess.Popen(["open" if compat.IS_MAC else "xdg-open", prog])
                 return ActionResult.success(f"Opened {prog}")
         if not params.get("wait"):
             return ActionResult.success(f"Started {prog}")

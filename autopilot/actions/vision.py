@@ -83,7 +83,7 @@ class FindWidgetAction(Action):
               suffix=" px", section="Pointer"),
         Field("move_duration", "Mouse travel time", "duration", 0.3, TAB_ADVANCED, section="Pointer"),
         Field("engine", "Mouse engine", "choice", "pyautogui", TAB_ADVANCED, options=ic.ENGINES,
-              section="Pointer"),
+              section="Pointer", disabled_options=ic.UNAVAILABLE),
         Field("grayscale", "Grayscale matching (faster)", "bool", True, TAB_ADVANCED, section="Matching"),
         Field("multiscale", "Tolerate size differences (multi-scale)", "bool", False, TAB_ADVANCED,
               "Also searches at 67–150% scale. Slower, but survives DPI / zoom changes.",

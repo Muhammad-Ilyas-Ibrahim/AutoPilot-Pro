@@ -1,6 +1,7 @@
 """Screen capture overlay, crop dialog and clipboard → asset helpers."""
 from __future__ import annotations
 
+import sys
 from typing import Callable, Optional
 
 from PyQt5.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
@@ -234,6 +235,8 @@ def build_overlays(mode: str):
     shot = pil_to_qimage(img)
     primary = QGuiApplication.primaryScreen()
     screens = [(s.name(), s.geometry(), s is primary) for s in QGuiApplication.screens()]
+    if sys.platform == "darwin":
+        screens = [s for s in screens if s[2]]   # macOS capture covers the main display only
     plan = overlay_plan(screens, vision.monitor_rects(), origin, (shot.width(), shot.height()))
     if not any(p for _, _, p in plan):
         plan[0] = (plan[0][0], plan[0][1], True)

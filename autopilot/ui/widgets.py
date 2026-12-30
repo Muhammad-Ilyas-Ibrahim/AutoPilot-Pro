@@ -432,3 +432,26 @@ def clear_layout(layout) -> None:
             w.deleteLater()
         elif item.layout() is not None:
             clear_layout(item.layout())
+
+
+def fill_combo(combo: QComboBox, options, disabled=None, current=None) -> None:
+    """Add (value, text) options; values in ``disabled`` ({value: reason}) are listed
+    greyed out with the reason as tooltip, e.g. PyDirectInput on macOS.
+
+    A disabled value that is already selected (a workflow made on Windows) stays
+    shown so the step is not silently changed; it runs with the fallback engine.
+    """
+    from .. import compat
+    disabled = disabled or {}
+    model = combo.model()
+    for val, text in options:
+        if val in disabled:
+            combo.addItem(f"{text} ({compat.WINDOWS_ONLY})", val)
+            item = model.item(combo.count() - 1) if hasattr(model, "item") else None
+            if item is not None:
+                item.setEnabled(False)
+                item.setToolTip(disabled[val])
+        else:
+            combo.addItem(text, val)
+    if current is not None:
+        combo.setCurrentIndex(max(0, combo.findData(current)))

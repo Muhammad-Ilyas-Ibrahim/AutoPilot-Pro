@@ -3,6 +3,10 @@
 Uses Pillow for capture (all monitors) and OpenCV ``matchTemplate`` for fast,
 confidence-scored matching. All coordinates are absolute *physical* pixels in
 the Windows virtual desktop, the same space pyautogui uses for the mouse.
+
+On macOS the mouse works in *points* while screenshots come back in Retina
+pixels (2x), so captures are scaled to points: found positions can be clicked
+directly. macOS capture covers the main display.
 """
 from __future__ import annotations
 
@@ -34,11 +38,27 @@ def ensure_dpi_awareness() -> None:
             pass
 
 
+def _mac_screen_size() -> Tuple[int, int]:
+    """Main display size in points (pyautogui's coordinate space on macOS)."""
+    import pyautogui
+    w, h = pyautogui.size()
+    return int(w), int(h)
+
+
+def _to_points(img: Image.Image, size: Tuple[int, int]) -> Image.Image:
+    if img.size == tuple(size) or size[0] <= 0 or size[1] <= 0:
+        return img
+    return img.resize(size, Image.LANCZOS)
+
+
 def virtual_screen() -> Region:
     if sys.platform == "win32":
         u = ctypes.windll.user32
         return (u.GetSystemMetrics(76), u.GetSystemMetrics(77),
                 u.GetSystemMetrics(78), u.GetSystemMetrics(79))
+    if sys.platform == "darwin":
+        w, h = _mac_screen_size()
+        return (0, 0, w, h)
     img = ImageGrab.grab()
     return (0, 0, img.width, img.height)
 
@@ -77,8 +97,14 @@ def grab(region: Optional[Region] = None) -> Tuple[Image.Image, Tuple[int, int]]
     """Capture the screen (or a region). Returns (RGB image, (origin_x, origin_y))."""
     if region and region[2] > 0 and region[3] > 0:
         x, y, w, h = [int(v) for v in region]
+        if sys.platform == "darwin":
+            img = _to_points(ImageGrab.grab(bbox=(x, y, x + w, y + h)), (w, h))
+            return img.convert("RGB"), (x, y)
         img = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
         return img.convert("RGB"), (x, y)
+    if sys.platform == "darwin":
+        img = _to_points(ImageGrab.grab(), _mac_screen_size())
+        return img.convert("RGB"), (0, 0)
     img = ImageGrab.grab(all_screens=True)
     vx, vy, _, _ = virtual_screen()
     return img.convert("RGB"), (vx, vy)

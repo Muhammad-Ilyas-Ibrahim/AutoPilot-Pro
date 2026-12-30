@@ -4,18 +4,46 @@
 ``pydirectinput`` - DirectInput scan codes; works in games / apps that ignore
                     virtual keys.
 ``clipboard``     - (typing only) paste the text; fastest and unicode-safe.
+
+PyDirectInput exists only on Windows. On other systems it is listed as
+unavailable (the UI shows it disabled) and any step that still asks for it -
+e.g. a workflow made on Windows - runs with PyAutoGUI instead.
 """
 from __future__ import annotations
 
 import ctypes
+import logging
 import sys
 import time
 from typing import Iterable, List, Optional
 
+from .. import compat
+
 ENGINES = [("pyautogui", "PyAutoGUI"), ("pydirectinput", "PyDirectInput")]
 TYPE_ENGINES = ENGINES + [("clipboard", "Clipboard paste (unicode safe)")]
 
+# engine -> why it cannot be used on this operating system
+UNAVAILABLE = {} if compat.IS_WINDOWS else {
+    "pydirectinput": compat.windows_only("PyDirectInput (DirectInput scan codes)"),
+}
+
 _failsafe = True
+_log = logging.getLogger(__name__)
+_warned = set()
+
+
+def available(engine: str) -> bool:
+    return engine not in UNAVAILABLE
+
+
+def resolve_engine(engine: str) -> str:
+    """The engine that will actually run: unavailable ones fall back to PyAutoGUI."""
+    if engine in UNAVAILABLE:
+        if engine not in _warned:
+            _warned.add(engine)
+            _log.warning("%s Using PyAutoGUI instead.", UNAVAILABLE[engine])
+        return "pyautogui"
+    return engine
 
 
 def configure(failsafe: bool = True) -> None:
@@ -38,7 +66,7 @@ def _pdi():
 
 
 def backend(engine: str):
-    return _pdi() if engine == "pydirectinput" else _pag()
+    return _pdi() if resolve_engine(engine) == "pydirectinput" else _pag()
 
 
 # ------------------------------------------------------------------ mouse
@@ -48,7 +76,7 @@ def position():
 
 
 def move(x: int, y: int, duration: float = 0.25, engine: str = "pyautogui") -> None:
-    if engine == "pydirectinput":
+    if resolve_engine(engine) == "pydirectinput":
         _pdi().moveTo(int(x), int(y))
     else:
         p = _pag()
@@ -126,8 +154,9 @@ def type_text(text: str, engine: str = "pyautogui", interval: float = 0.03, chec
     if engine == "clipboard":
         set_clipboard_text(text)
         time.sleep(0.05)
-        hotkey(["ctrl", "v"], "pyautogui")
+        hotkey([compat.MOD, "v"], "pyautogui")
         return
+    engine = resolve_engine(engine)
     # Type in chunks so long texts stay interruptible.
     for i in range(0, len(text), 20):
         if check:
@@ -142,6 +171,10 @@ def type_text(text: str, engine: str = "pyautogui", interval: float = 0.03, chec
 def parse_keys(combo: str) -> List[str]:
     aliases = {"control": "ctrl", "cmd": "win", "windows": "win", "return": "enter",
                "escape": "esc", "del": "delete", "plus": "+", "spacebar": "space"}
+    if compat.IS_MAC:
+        # The Windows key and Command sit in the same place; Option is Alt.
+        aliases.update({"cmd": "command", "win": "command", "windows": "command", "super": "command",
+                        "opt": "option"})
     keys = []
     for part in combo.replace(" ", "").split("+"):
         if not part:
@@ -155,7 +188,7 @@ def hotkey(keys: Iterable[str], engine: str = "pyautogui") -> None:
     keys = list(keys)
     if not keys:
         return
-    if engine == "pydirectinput":
+    if resolve_engine(engine) == "pydirectinput":
         d = _pdi()
         for k in keys:
             d.keyDown(k)
@@ -174,7 +207,7 @@ def press(key: str, presses: int = 1, interval: float = 0.05, engine: str = "pya
 # -------------------------------------------------------------- clipboard
 
 def set_clipboard_text(text: str) -> None:
-    """Set the Windows clipboard from any thread (Qt's clipboard is GUI-thread only)."""
+    """Set the system clipboard from any thread (Qt's clipboard is GUI-thread only)."""
     if sys.platform != "win32":
         import pyperclip  # type: ignore
         pyperclip.copy(text)

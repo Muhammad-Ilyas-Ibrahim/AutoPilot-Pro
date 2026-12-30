@@ -1,14 +1,21 @@
-# PyInstaller spec - one-folder (onedir) windowed build.
+# PyInstaller spec - one-folder (onedir) windowed build, for Windows and macOS.
 #
-#   python tools/build.py            (recommended: stamps the version, makes the icon, zips)
-#   pyinstaller AutoPilotPro.spec    (plain build; expects build/app.ico and build/version_info.txt)
+#   python tools/build.py            (recommended: stamps the version, makes the icon, packages)
+#   pyinstaller AutoPilotPro.spec    (plain build; expects build/app.ico (Windows) or build/app.icns (macOS))
 #
-# Output: dist/AutoPilotPro/AutoPilotPro.exe with its _internal folder.
+# Output on Windows: dist/AutoPilotPro/AutoPilotPro.exe with its _internal folder.
+# Output on macOS:   dist/AutoPilot Pro.app
+import re
+import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH)
-ICON = ROOT / "build" / "app.ico"
+IS_MAC = sys.platform == "darwin"
+ICON = ROOT / "build" / ("app.icns" if IS_MAC else "app.ico")
 VERSION_FILE = ROOT / "build" / "version_info.txt"
+VERSION = re.search(r'^__version__ = "([^"]*)"', (ROOT / "autopilot" / "__init__.py").read_text(encoding="utf-8"),
+                    re.M).group(1)
+VERSION_NUM = re.match(r"\d+(?:\.\d+){0,2}", VERSION).group(0)     # macOS wants plain 1.2.3
 
 # Only the public sample images ship. Private files (also git-ignored) are never bundled,
 # even when they exist in a local checkout.
@@ -22,9 +29,14 @@ hiddenimports = [
     "autopilot.actions.input", "autopilot.actions.notify", "autopilot.actions.system",
     "autopilot.actions.conditions",
     # pyautogui loads these lazily
-    "pyscreeze", "pymsgbox", "pytweening", "mouseinfo", "pygetwindow",
-    "pydirectinput", "cv2", "PyQt5.QtSvg", "PyQt5.QtNetwork",
+    "pyscreeze", "pymsgbox", "pytweening", "mouseinfo",
+    "cv2", "PyQt5.QtSvg", "PyQt5.QtNetwork",
 ]
+if IS_MAC:
+    # pyautogui's macOS backend and the clipboard helper (PyDirectInput is Windows only).
+    hiddenimports += ["pyautogui._pyautogui_osx", "Quartz", "AppKit", "pyperclip"]
+else:
+    hiddenimports += ["pygetwindow", "pydirectinput"]
 
 excludes = ["tkinter", "matplotlib", "pandas", "scipy", "IPython", "pytest", "PyQt5.QtWebEngineWidgets",
             "PyQt5.QtWebEngineCore", "PyQt5.QtQml", "PyQt5.QtQuick", "PyQt5.QtMultimedia",
@@ -56,8 +68,11 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     icon=str(ICON) if ICON.exists() else None,
-    version=str(VERSION_FILE) if VERSION_FILE.exists() else None,
+    version=str(VERSION_FILE) if VERSION_FILE.exists() and not IS_MAC else None,
     upx=False,
+    argv_emulation=False,
+    target_arch=None,               # the architecture of the Python that builds it
+    codesign_identity=None,         # ad-hoc signature (no Apple Developer ID)
 )
 
 coll = COLLECT(
@@ -67,3 +82,24 @@ coll = COLLECT(
     name="AutoPilotPro",
     upx=False,
 )
+
+if IS_MAC:
+    app = BUNDLE(
+        coll,
+        name="AutoPilot Pro.app",
+        icon=str(ICON) if ICON.exists() else None,
+        bundle_identifier="com.autopilotpro.app",
+        version=VERSION_NUM,
+        info_plist={
+            "CFBundleName": "AutoPilot Pro",
+            "CFBundleDisplayName": "AutoPilot Pro",
+            "CFBundleShortVersionString": VERSION_NUM,
+            "CFBundleVersion": VERSION_NUM,
+            "LSMinimumSystemVersion": "11.0",
+            "NSHighResolutionCapable": True,
+            "NSRequiresAquaSystemAppearance": False,
+            "NSAppleEventsUsageDescription": "AutoPilot Pro sends keystrokes and clicks to run your automations.",
+            "NSDesktopFolderUsageDescription": "AutoPilot Pro saves screenshots where you choose.",
+            "NSDocumentsFolderUsageDescription": "AutoPilot Pro opens and saves workflow files.",
+        },
+    )

@@ -14,9 +14,11 @@ from PIL import Image
 
 from conftest import build, chain, run
 
-from autopilot import paths
+from autopilot import compat, paths
 from autopilot.core.engine import COMPLETED, FAILED
 from autopilot.services import browser, discord, input_control as ic, startup, storage, vision
+
+windows_only = pytest.mark.skipif(not compat.IS_WINDOWS, reason="Windows-only behaviour")
 
 
 # ------------------------------------------------------------------- helpers
@@ -149,7 +151,7 @@ def test_locate_on_real_screen(tmp_path):
 @pytest.mark.parametrize("combo,keys", [
     ("Ctrl+Shift+Esc", ["ctrl", "shift", "esc"]),
     ("control + return", ["ctrl", "enter"]),
-    ("Win+D", ["win", "d"]),
+    ("Win+D", ["command" if compat.IS_MAC else "win", "d"]),
     ("ctrl++", ["ctrl"]),
     ("", []),
 ])
@@ -157,6 +159,7 @@ def test_parse_keys(combo, keys):
     assert ic.parse_keys(combo) == keys
 
 
+@windows_only
 def test_pydirectinput_typing_handles_shift_and_unicode(fake_input):
     ic.type_text("aB!\né", engine="pydirectinput", interval=0)
     calls = fake_input.calls
@@ -178,9 +181,10 @@ def test_pyautogui_typing_is_chunked_and_checks_stop(fake_input):
 def test_clipboard_typing(fake_input):
     ic.type_text("héllo", engine="clipboard")
     assert ("clipboard", "héllo") in fake_input.calls
-    assert ("hotkey", "ctrl", "v") in fake_input.calls
+    assert ("hotkey", compat.MOD, "v") in fake_input.calls
 
 
+@windows_only
 def test_hotkey_engines(fake_input):
     ic.hotkey(["ctrl", "c"], "pydirectinput")
     assert [c[0] for c in fake_input.calls] == ["keyDown", "keyDown", "keyUp", "keyUp"]
@@ -292,6 +296,7 @@ def test_discord_action_without_webhook_fails(fake_post):
 
 
 # ------------------------------------------------------------------- browser
+@windows_only
 def test_list_profiles(monkeypatch, tmp_path):
     udd = tmp_path / "Google" / "Chrome" / "User Data"
     udd.mkdir(parents=True)

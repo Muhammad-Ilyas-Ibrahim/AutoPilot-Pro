@@ -2,26 +2,107 @@ name: release
 
 # Runs ONLY when a version tag is pushed, e.g.
 #   git tag v1.2.0 && git push origin v1.2.0
+#
+# Publishes one GitHub Release with:
+#   AutoPilotPro-<ver>-win64-setup.exe      Windows installer
+#   AutoPilotPro-<ver>-win64.zip            Windows portable (unzip and run)
+#   AutoPilotPro-<ver>-macos-arm64.dmg      macOS, Apple silicon (M1 and later)
+#   AutoPilotPro-<ver>-macos-intel.dmg      macOS, Intel
 on:
   push:
     tags:
       - "v*"
 
 permissions:
-  contents: write                # needed to create the GitHub Release
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  CI: "true"
+  QT_QPA_PLATFORM: offscreen
+  PYTHONUTF8: "1"
+
 jobs:
-  build:
-    name: Build onedir exe
+  windows:
+    name: Windows installer + zip
     runs-on: windows-latest
-    env:
-      CI: "true"
-      QT_QPA_PLATFORM: offscreen
-      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Unit tests
+        run: python -m pytest -q -m "not screen" -p no:cacheprovider
+
+      - name: Build (PyInstaller onedir + installer + zip)
+        run: python tools/build.py --version "${{ github.ref_name }}" --require-installer
+
+      - name: Smoke-test the exe
+        shell: pwsh
+        run: |
+          $env:AUTOPILOT_DATA_DIR = "$env:RUNNER_TEMP\autopilot-smoke"
+          python -c "from autopilot import actions, paths; paths.ensure_dirs(); from autopilot.services import storage; from autopilot.core.workflow import new_workflow; storage.WorkflowRepository().save(new_workflow('Smoke'))"
+          $p = Start-Process dist\AutoPilotPro\AutoPilotPro.exe -ArgumentList '--run','Smoke' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "AutoPilotPro.exe --run exited with $($p.ExitCode)" }
+          $runs = Get-Content "$env:AUTOPILOT_DATA_DIR\history\runs.jsonl" -Raw
+          if ($runs -notmatch '"status": "Completed"') { throw "smoke run did not complete: $runs" }
+          Write-Host "exe smoke test passed"
+
+      - name: Smoke-test the installer (silent install, run, uninstall)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\AutoPilotPro-*-win64-setup.exe | Select-Object -First 1
+          $dir = "$env:RUNNER_TEMP\AutoPilotPro-installed"
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
+          $env:AUTOPILOT_DATA_DIR = "$env:RUNNER_TEMP\autopilot-smoke"
+          $p = Start-Process "$dir\AutoPilotPro.exe" -ArgumentList '--run','Smoke' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installed exe exited with $($p.ExitCode)" }
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstaller exited with $($p.ExitCode)" }
+          Write-Host "installer smoke test passed"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/AutoPilotPro-*-win64-setup.exe
+            dist/AutoPilotPro-*-win64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  macos:
+    name: macOS ${{ matrix.arch }} dmg
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15          # Apple silicon
+            arch: arm64
+          - runner: macos-15-intel    # Intel
+            arch: intel
     steps:
       - uses: actions/checkout@v4
 
@@ -41,33 +122,52 @@ jobs:
       - name: Unit tests
         run: python -m pytest -q -m "not screen" -p no:cacheprovider
 
-      - name: Build (PyInstaller onedir)
-        id: build
+      - name: Build (PyInstaller .app + dmg)
         run: python tools/build.py --version "${{ github.ref_name }}"
 
-      - name: Smoke-test the exe
-        shell: pwsh
+      - name: Smoke-test the app
         run: |
-          $env:AUTOPILOT_DATA_DIR = "$env:RUNNER_TEMP\autopilot-smoke"
+          export AUTOPILOT_DATA_DIR="$RUNNER_TEMP/autopilot-smoke"
           python -c "from autopilot import actions, paths; paths.ensure_dirs(); from autopilot.services import storage; from autopilot.core.workflow import new_workflow; storage.WorkflowRepository().save(new_workflow('Smoke'))"
-          $p = Start-Process dist\AutoPilotPro\AutoPilotPro.exe -ArgumentList '--run','Smoke' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "AutoPilotPro.exe --run exited with $($p.ExitCode)" }
-          $runs = Get-Content "$env:AUTOPILOT_DATA_DIR\history\runs.jsonl" -Raw
-          if ($runs -notmatch '"status": "Completed"') { throw "smoke run did not complete: $runs" }
-          Write-Host "exe smoke test passed"
+          "dist/AutoPilot Pro.app/Contents/MacOS/AutoPilotPro" --run Smoke
+          grep -q '"status": "Completed"' "$AUTOPILOT_DATA_DIR/history/runs.jsonl" || { cat "$AUTOPILOT_DATA_DIR/history/runs.jsonl"; exit 1; }
+          hdiutil verify dist/AutoPilotPro-*-macos-${{ matrix.arch }}.dmg
+          echo "app smoke test passed"
 
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: AutoPilotPro-${{ steps.build.outputs.version }}-win64
-          path: dist/AutoPilotPro/
+          name: release-macos-${{ matrix.arch }}
+          path: dist/AutoPilotPro-*-macos-${{ matrix.arch }}.dmg
+          if-no-files-found: error
           retention-days: 30
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+  publish:
+    name: Create GitHub Release
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write                # needed to create the GitHub Release
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          name: AutoPilot Pro ${{ steps.build.outputs.version }}
-          files: ${{ steps.build.outputs.zip }}
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - run: ls -la release
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: AutoPilot Pro ${{ github.ref_name }}
+          files: release/*
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true
+          body: |
+            ### Downloads
+            - **Windows** - `…-win64-setup.exe` (installer, recommended) or `…-win64.zip` (portable).
+            - **macOS** - `…-macos-arm64.dmg` for Apple silicon (M1 and later), `…-macos-intel.dmg` for Intel Macs.
+              Open the dmg and drag AutoPilot Pro to Applications. The app is not notarised by Apple: the first time,
+              Control-click it → Open (see "Read Me First.txt" in the dmg). Then allow it under
+              System Settings → Privacy & Security → Accessibility and Screen Recording.
+              The PyDirectInput engine is Windows only and appears disabled on macOS.

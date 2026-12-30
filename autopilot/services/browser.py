@@ -21,16 +21,22 @@ _INFO = {
         "exe": "chrome.exe",
         "user_data": r"Google\Chrome\User Data",
         "install": [r"Google\Chrome\Application\chrome.exe"],
+        "mac_app": "Google Chrome.app",
+        "mac_data": "Google/Chrome",
     },
     "edge": {
         "exe": "msedge.exe",
         "user_data": r"Microsoft\Edge\User Data",
         "install": [r"Microsoft\Edge\Application\msedge.exe"],
+        "mac_app": "Microsoft Edge.app",
+        "mac_data": "Microsoft Edge",
     },
     "brave": {
         "exe": "brave.exe",
         "user_data": r"BraveSoftware\Brave-Browser\User Data",
         "install": [r"BraveSoftware\Brave-Browser\Application\brave.exe"],
+        "mac_app": "Brave Browser.app",
+        "mac_data": "BraveSoftware/Brave-Browser",
     },
 }
 
@@ -43,11 +49,36 @@ OPEN_MODES = [
 ]
 
 
+def mac_app_binary(app: Path) -> Optional[str]:
+    """The executable inside a macOS .app bundle (Contents/MacOS/<name>)."""
+    macos = app / "Contents" / "MacOS"
+    named = macos / app.stem
+    if named.is_file():
+        return str(named)
+    try:
+        files = sorted(f for f in macos.iterdir() if f.is_file())
+    except OSError:
+        return None
+    return str(files[0]) if files else None
+
+
+def _mac_app_dirs() -> List[Path]:
+    return [Path("/Applications"), Path.home() / "Applications"]
+
+
 def find_executable(browser: str, override: str = "") -> Optional[str]:
     if override and Path(override).exists():
+        if sys.platform == "darwin" and override.rstrip("/").endswith(".app"):
+            return mac_app_binary(Path(override))
         return override
     info = _INFO.get(browser)
     if not info:
+        return None
+    if sys.platform == "darwin":
+        for base in _mac_app_dirs():
+            exe = mac_app_binary(base / info["mac_app"])
+            if exe:
+                return exe
         return None
     if sys.platform == "win32":
         try:
@@ -73,8 +104,14 @@ def find_executable(browser: str, override: str = "") -> Optional[str]:
     return None
 
 
+def _mac_support_dir() -> Path:
+    return Path.home() / "Library" / "Application Support"
+
+
 def user_data_dir(browser: str) -> Optional[Path]:
     info = _INFO.get(browser)
+    if sys.platform == "darwin":
+        return _mac_support_dir() / info["mac_data"] if info else None
     base = os.environ.get("LOCALAPPDATA")
     if not info or not base:
         return None
@@ -112,7 +149,8 @@ def open_url(url: str, browser: str = "chrome", profile: str = "", mode: str = "
 
     if mode == "current_tab":
         from . import input_control as ic
-        ic.hotkey(["ctrl", "l"])
+        from .. import compat
+        ic.hotkey([compat.MOD, "l"])
         import time
         time.sleep(0.15)
         ic.type_text(url, "clipboard")
@@ -143,6 +181,8 @@ def open_url(url: str, browser: str = "chrome", profile: str = "", mode: str = "
         args.append(f"--app={url}")
     else:
         args.append(url)
-    flags = 0x00000008 if sys.platform == "win32" else 0   # DETACHED_PROCESS
-    subprocess.Popen(args, close_fds=True, creationflags=flags)
+    if sys.platform == "win32":
+        subprocess.Popen(args, close_fds=True, creationflags=0x00000008)   # DETACHED_PROCESS
+    else:
+        subprocess.Popen(args, close_fds=True, start_new_session=True)
     return f"Opened in {dict(BROWSERS).get(browser, browser)}" + (f" ({profile})" if profile else "")
