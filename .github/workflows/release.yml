@@ -1,0 +1,73 @@
+name: release
+
+# Runs ONLY when a version tag is pushed, e.g.
+#   git tag v1.2.0 && git push origin v1.2.0
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write                # needed to create the GitHub Release
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build onedir exe
+    runs-on: windows-latest
+    env:
+      CI: "true"
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Unit tests
+        run: python -m pytest -q -m "not screen" -p no:cacheprovider
+
+      - name: Build (PyInstaller onedir)
+        id: build
+        run: python tools/build.py --version "${{ github.ref_name }}"
+
+      - name: Smoke-test the exe
+        shell: pwsh
+        run: |
+          $env:AUTOPILOT_DATA_DIR = "$env:RUNNER_TEMP\autopilot-smoke"
+          python -c "from autopilot import actions, paths; paths.ensure_dirs(); from autopilot.services import storage; from autopilot.core.workflow import new_workflow; storage.WorkflowRepository().save(new_workflow('Smoke'))"
+          $p = Start-Process dist\AutoPilotPro\AutoPilotPro.exe -ArgumentList '--run','Smoke' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "AutoPilotPro.exe --run exited with $($p.ExitCode)" }
+          $runs = Get-Content "$env:AUTOPILOT_DATA_DIR\history\runs.jsonl" -Raw
+          if ($runs -notmatch '"status": "Completed"') { throw "smoke run did not complete: $runs" }
+          Write-Host "exe smoke test passed"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoPilotPro-${{ steps.build.outputs.version }}-win64
+          path: dist/AutoPilotPro/
+          retention-days: 30
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: AutoPilot Pro ${{ steps.build.outputs.version }}
+          files: ${{ steps.build.outputs.zip }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true

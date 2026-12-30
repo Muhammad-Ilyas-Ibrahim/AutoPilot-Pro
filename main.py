@@ -1,0 +1,148 @@
+"""AutoPilot Pro - entry point.
+
+    python main.py                 open the app
+    python main.py --startup       start minimised in the tray and fire startup schedules
+    python main.py --run "Name"    run one workflow headless (no window) and exit
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from autopilot import APP_ID, APP_NAME, paths  # noqa: E402
+
+
+def run_headless(ref: str) -> int:
+    from autopilot import actions  # noqa: F401
+    from autopilot.core.engine import COMPLETED, WorkflowEngine
+    from autopilot.services import storage, vision
+
+    vision.ensure_dpi_awareness()
+    paths.ensure_dirs()
+    if sys.stdout is None and sys.platform == "win32":
+        # The packaged exe has no console of its own: print into the terminal that started it.
+        try:
+            import ctypes
+            if ctypes.windll.kernel32.AttachConsole(-1):
+                sys.stdout = sys.stderr = open("CONOUT$", "w", encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    settings = storage.Settings()
+    repo = storage.WorkflowRepository()
+    history = storage.RunHistory(limit=settings.get("history_limit", 300))
+    wf = repo.get(ref)
+    if wf is None:
+        print(f"Workflow not found: {ref}")
+        return 2
+
+    class Printer:
+        def on_log(self, e):
+            import datetime as dt
+            print(f"{dt.datetime.fromtimestamp(e['t']):%H:%M:%S}  {e['level']:<8} {e['msg']}", flush=True)
+
+        def on_node_state(self, *a): ...
+        def on_status(self, *a): ...
+
+    summary = WorkflowEngine(wf, dict(settings), Printer(), repo, trigger="command line").run()
+    history.append(summary.to_dict())
+    return 0 if summary.status == COMPLETED else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog=APP_NAME)
+    ap.add_argument("--startup", action="store_true", help="launched by Windows at login")
+    ap.add_argument("--run", metavar="WORKFLOW", help="run a workflow (name or id) without the UI")
+    args, _ = ap.parse_known_args()
+    if args.run:
+        return run_headless(args.run)
+
+    if sys.platform == "win32":
+        import ctypes
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+        except Exception:
+            pass
+
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QApplication
+
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+    try:
+        QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    except Exception:
+        pass
+    QApplication.setAttribute(Qt.AA_DisableWindowContextHelpButton, True)
+    app = QApplication(sys.argv)
+    from autopilot.ui import icons as _icons
+    # Render icons sharp on the densest attached monitor (e.g. 250 % scaling).
+    _icons.DPR = max([2.0] + [float(s.devicePixelRatio()) * 1.0 for s in app.screens()])
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName(APP_ID)
+    app.setQuitOnLastWindowClosed(False)
+
+    # ---- single instance: a second launch just brings the first one forward
+    from PyQt5.QtNetwork import QLocalServer, QLocalSocket
+    import zlib
+    # One instance per user *and* data folder (portable copies can run side by side).
+    key = f"{APP_ID}-{os.environ.get('USERNAME', 'user')}-{zlib.crc32(str(paths.DATA_DIR).lower().encode()):08x}"
+    sock = QLocalSocket()
+    sock.connectToServer(key)
+    if sock.waitForConnected(300):
+        sock.write(b"startup" if args.startup else b"show")
+        sock.flush()
+        sock.waitForBytesWritten(300)
+        return 0
+    QLocalServer.removeServer(key)
+    server = QLocalServer()
+    server.listen(key)
+
+    paths.ensure_dirs()
+    from autopilot import actions  # noqa: F401  (registers all actions)
+    from autopilot import samples
+    from autopilot.services import scheduler as sched
+    from autopilot.services import storage
+    from autopilot.ui import theme
+    from autopilot.ui.main_window import MainWindow
+
+    settings = storage.Settings()
+    repo = storage.WorkflowRepository()
+    store = sched.ScheduleStore()
+    history = storage.RunHistory(limit=settings.get("history_limit", 300))
+    samples.install(repo, store, settings)
+    repo.reload()
+
+    theme.manager().set(settings.get("theme", "Blue Aura"), settings.get("mode", "light"))
+    app.setFont(theme.font())
+    app.setStyleSheet(theme.stylesheet(theme.palette()))
+
+    win = MainWindow(settings, repo, store, history, startup_launch=args.startup)
+
+    def on_connection():
+        c = server.nextPendingConnection()
+        if c is None:
+            return
+        c.waitForReadyRead(300)
+        msg = bytes(c.readAll()).decode(errors="ignore")
+        if msg != "startup":
+            win.show_window()
+    server.newConnection.connect(on_connection)
+
+    win.restore_geometry(app.primaryScreen().availableGeometry())
+    if args.startup and win.tray is not None:
+        pass  # stay in the tray; schedules run in the background
+    else:
+        win.show()
+    return app.exec_()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

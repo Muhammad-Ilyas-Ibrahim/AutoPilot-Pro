@@ -1,0 +1,29 @@
+[project]
+name = "autopilot-pro"
+dynamic = ["version"]
+description = "Visual desktop automation for Windows"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "screen: reads the real desktop (skipped when CI or AUTOPILOT_SKIP_SCREEN is set)",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:pyscreeze.*",
+    "ignore::DeprecationWarning:pymsgbox.*",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["build", "dist"]
+
+[tool.ruff.lint]
+# Real bugs only: pyflakes, syntax / runtime errors, and a few bugbear checks.
+select = ["E9", "F", "B006", "B008", "B015", "B018"]
+ignore = ["E701", "E702"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402"]

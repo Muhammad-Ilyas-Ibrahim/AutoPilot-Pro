@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.spec.bak
+.venv/
+venv/
+# Private: Zoom link with the meeting password (read by autopilot/samples.py)
+samples/zoom_url.txt
+# Private: shows the user's Zoom display name (sample still works without it)
+samples/images/MeetingJoined_Sign_2.png
