@@ -5,6 +5,19 @@ You chain steps into a flow on a canvas: open URLs in a chosen Chrome profile, f
 click, type, watch for changes and send Discord messages. Flows can branch, retry and handle errors.
 You can run them on demand, on a schedule or when Windows starts. You don't write any code or batch files.
 
+![The workflow editor: steps on the canvas, the selected step's settings on the right, the execution log below](docs/screenshots/editor-find-widget.png)
+
+## Screenshots
+
+| | |
+|---|---|
+| ![If Condition step with image conditions](docs/screenshots/editor-if-condition.png) | ![Monitor Screen step in the dark theme](docs/screenshots/editor-monitor-dark.png) |
+| **If Condition**: branch on images being visible, previous results, variables, time or weekday | **Monitor Screen** (dark theme): watch an area and react when it changes |
+| ![Send Discord Message step in the dark theme](docs/screenshots/editor-discord-dark.png) | ![Schedules page](docs/screenshots/schedules.png) |
+| **Send Discord Message**: text, a screenshot or both, with `{placeholders}` | **Schedules**: at login, once, daily, on weekdays or every N minutes, with active hours |
+| ![Execution Logs page](docs/screenshots/history.png) | ![Settings page](docs/screenshots/settings.png) |
+| **Execution Logs**: every run, step by step, with duration and status | **Settings**: light/dark mode, six colour themes, Discord webhook, input engines, fail-safe |
+
 ## Install
 
 Download from the GitHub **Releases** page. Python is not needed.
@@ -13,8 +26,8 @@ Download from the GitHub **Releases** page. Python is not needed.
 |---|---|---|
 | Windows 10/11 | `AutoPilotPro-<ver>-win64-setup.exe` | Run the installer. It installs for your user (no admin needed), adds a Start menu entry and an uninstaller. |
 | Windows, portable | `AutoPilotPro-<ver>-win64.zip` | Unzip anywhere and run `AutoPilotPro.exe`. |
-| Mac with Apple silicon (M1 and later) | `AutoPilotPro-<ver>-macos-arm64.dmg` | Open the dmg and drag **AutoPilot Pro** to Applications. |
-| Mac with Intel | `AutoPilotPro-<ver>-macos-intel.dmg` | Same as above. |
+| Mac with Apple silicon (M1 and later), macOS 11+ | `AutoPilotPro-<ver>-macos-arm64.dmg` | Open the dmg and drag **AutoPilot Pro** to Applications. |
+| Mac with Intel, macOS 12+ | `AutoPilotPro-<ver>-macos-intel.dmg` | Same as above. |
 
 **First launch on macOS.** The app is not notarised by Apple, so the first time you open it, Control-click
 it in Applications, choose **Open**, then click **Open** again. On macOS 15 or later, use
@@ -234,12 +247,12 @@ The pre-commit hooks:
 To release:
 
 ```bat
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.1.1
+git push origin v1.1.1
 ```
 
 The version is taken from the tag. The build writes it into `autopilot/__init__.py` and the exe's file properties.
-A tag with a suffix (`v1.1.0-beta.1`) is published as a pre-release.
+A tag with a suffix (`v1.1.1-beta.1`) is published as a pre-release.
 
 To build locally:
 
@@ -254,3 +267,7 @@ the installer `dist\AutoPilotPro-<version>-win64-setup.exe`.
 On a Mac, `python3 tools/build.py` produces `dist/AutoPilot Pro.app` and
 `dist/AutoPilotPro-<version>-macos-<arm64|intel>.dmg` for the Mac's own architecture.
 A Mac cannot build the Windows files and Windows cannot build the Mac ones. CI builds all of them.
+
+## Keywords
+
+#AutoPilotPro #AutoPilot-Pro #DesktopAutomation #AutomationSoftware #NoCodeAutomation #VisualAutomation #WorkflowAutomation #WorkflowBuilder #RPA #RoboticProcessAutomation #TaskAutomation #TaskScheduler #AutoClicker #ImageRecognition #ScreenAutomation #ScreenMonitor #OpenCV #PyAutoGUI #PyDirectInput #PyQt5 #PythonApplication #ChromeAutomation #BrowserAutomation #DiscordNotifications #DiscordWebhook #ZoomAutomation #AutoJoinZoom #WindowsAutomation #macOSAutomation #WindowsSoftware #OpenSourceSoftware

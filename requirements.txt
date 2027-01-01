@@ -3,7 +3,9 @@ pyautogui>=0.9.54
 pydirectinput>=1.0.4; sys_platform == "win32"
 pyperclip>=1.8; sys_platform == "darwin"
 pyobjc-framework-Quartz>=10.0; sys_platform == "darwin"
-opencv-python>=4.8
+opencv-python>=4.8; sys_platform != "darwin"
+# macOS: 4.10.0.84 is the newest build that runs on macOS 11 (arm64) / 12 (Intel); later ones need 13-15.
+opencv-python==4.10.0.84; sys_platform == "darwin"
 numpy>=1.24
 Pillow>=10.0
 requests>=2.32
