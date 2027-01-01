@@ -3,6 +3,7 @@
     python main.py                 open the app
     python main.py --startup       start minimised in the tray and fire startup schedules
     python main.py --run "Name"    run one workflow headless (no window) and exit
+    python main.py --self-test     load the native libraries (OpenCV, NumPy, Qt) and exit (used by CI)
 """
 from __future__ import annotations
 
@@ -43,6 +44,22 @@ def check_mac_permissions(win, settings) -> None:
     elif box.clickedButton() is never:
         settings["mac_skip_permission_check"] = True
         settings.save()
+
+
+def self_test() -> int:
+    """Check that the bundled native libraries load and work; a packaging mistake shows up here."""
+    import cv2
+    import numpy as np
+    from PyQt5.QtCore import QT_VERSION_STR
+
+    hay = np.zeros((60, 60), np.uint8)
+    hay[20:30, 35:45] = 255
+    res = cv2.matchTemplate(hay, hay[15:35, 30:50].copy(), cv2.TM_CCOEFF_NORMED)
+    _, score, _, loc = cv2.minMaxLoc(res)
+    ok = loc == (30, 15) and score > 0.99
+    print(f"opencv {cv2.__version__}, numpy {np.__version__}, Qt {QT_VERSION_STR}: "
+          f"{'ok' if ok else f'template match wrong ({loc}, {score:.3f})'}", flush=True)
+    return 0 if ok else 1
 
 
 def run_headless(ref: str) -> int:
@@ -90,7 +107,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(prog=APP_NAME)
     ap.add_argument("--startup", action="store_true", help="launched by the system at login")
     ap.add_argument("--run", metavar="WORKFLOW", help="run a workflow (name or id) without the UI")
+    ap.add_argument("--self-test", action="store_true", help="check the native libraries load, then exit")
     args, _ = ap.parse_known_args()
+    if args.self_test:
+        return self_test()
     if args.run:
         return run_headless(args.run)
 

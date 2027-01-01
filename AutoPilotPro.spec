@@ -5,6 +5,7 @@
 #
 # Output on Windows: dist/AutoPilotPro/AutoPilotPro.exe with its _internal folder.
 # Output on macOS:   dist/AutoPilot Pro.app
+import os
 import re
 import sys
 from pathlib import Path
@@ -15,6 +16,8 @@ ICON = ROOT / "build" / ("app.icns" if IS_MAC else "app.ico")
 VERSION_FILE = ROOT / "build" / "version_info.txt"
 VERSION = re.search(r'^__version__ = "([^"]*)"', (ROOT / "autopilot" / "__init__.py").read_text(encoding="utf-8"),
                     re.M).group(1)
+# Oldest macOS the app supports; CI sets it per architecture and checks every bundled binary against it.
+MIN_MACOS = os.environ.get("MACOSX_DEPLOYMENT_TARGET", "11.0")
 VERSION_NUM = re.match(r"\d+(?:\.\d+){0,2}", VERSION).group(0)     # macOS wants plain 1.2.3
 
 # Only the public sample images ship. Private files (also git-ignored) are never bundled,
@@ -95,7 +98,7 @@ if IS_MAC:
             "CFBundleDisplayName": "AutoPilot Pro",
             "CFBundleShortVersionString": VERSION_NUM,
             "CFBundleVersion": VERSION_NUM,
-            "LSMinimumSystemVersion": "11.0",
+            "LSMinimumSystemVersion": MIN_MACOS,
             "NSHighResolutionCapable": True,
             "NSRequiresAquaSystemAppearance": False,
             "NSAppleEventsUsageDescription": "AutoPilot Pro sends keystrokes and clicks to run your automations.",

@@ -63,6 +63,8 @@ jobs:
         run: |
           $env:AUTOPILOT_DATA_DIR = "$env:RUNNER_TEMP\autopilot-smoke"
           python -c "from autopilot import actions, paths; paths.ensure_dirs(); from autopilot.services import storage; from autopilot.core.workflow import new_workflow; storage.WorkflowRepository().save(new_workflow('Smoke'))"
+          $p = Start-Process dist\AutoPilotPro\AutoPilotPro.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "AutoPilotPro.exe --self-test exited with $($p.ExitCode)" }
           $p = Start-Process dist\AutoPilotPro\AutoPilotPro.exe -ArgumentList '--run','Smoke' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "AutoPilotPro.exe --run exited with $($p.ExitCode)" }
           $runs = Get-Content "$env:AUTOPILOT_DATA_DIR\history\runs.jsonl" -Raw
@@ -99,10 +101,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # min_macos: the oldest macOS the dmg runs on. The runners are macOS 15, and pip would
+          # otherwise pick wheels that need macOS 14-15 (opencv's cv2 then fails to load on older Macs).
           - runner: macos-15          # Apple silicon
             arch: arm64
+            min_macos: "11.0"
           - runner: macos-15-intel    # Intel
             arch: intel
+            min_macos: "12.0"         # opencv-python has no Intel wheel for older macOS
+    env:
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min_macos }}
     steps:
       - uses: actions/checkout@v4
 
@@ -119,6 +127,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
 
+      - name: Use wheels that run on macOS ${{ matrix.min_macos }}
+        run: python tools/mac_wheels.py fix "$MACOSX_DEPLOYMENT_TARGET"
+
       - name: Unit tests
         run: python -m pytest -q -m "not screen" -p no:cacheprovider
 
@@ -129,8 +140,10 @@ jobs:
         run: |
           export AUTOPILOT_DATA_DIR="$RUNNER_TEMP/autopilot-smoke"
           python -c "from autopilot import actions, paths; paths.ensure_dirs(); from autopilot.services import storage; from autopilot.core.workflow import new_workflow; storage.WorkflowRepository().save(new_workflow('Smoke'))"
+          "dist/AutoPilot Pro.app/Contents/MacOS/AutoPilotPro" --self-test
           "dist/AutoPilot Pro.app/Contents/MacOS/AutoPilotPro" --run Smoke
           grep -q '"status": "Completed"' "$AUTOPILOT_DATA_DIR/history/runs.jsonl" || { cat "$AUTOPILOT_DATA_DIR/history/runs.jsonl"; exit 1; }
+          python tools/mac_wheels.py check "$MACOSX_DEPLOYMENT_TARGET" "dist/AutoPilot Pro.app"
           hdiutil verify dist/AutoPilotPro-*-macos-${{ matrix.arch }}.dmg
           echo "app smoke test passed"
 
@@ -167,6 +180,7 @@ jobs:
             ### Downloads
             - **Windows** - `…-win64-setup.exe` (installer, recommended) or `…-win64.zip` (portable).
             - **macOS** - `…-macos-arm64.dmg` for Apple silicon (M1 and later), `…-macos-intel.dmg` for Intel Macs.
+              Requires macOS 11 Big Sur or later on Apple silicon, macOS 12 Monterey or later on Intel.
               Open the dmg and drag AutoPilot Pro to Applications. The app is not notarised by Apple: the first time,
               Control-click it → Open (see "Read Me First.txt" in the dmg). Then allow it under
               System Settings → Privacy & Security → Accessibility and Screen Recording.
