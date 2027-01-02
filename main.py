@@ -11,7 +11,10 @@ import argparse
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if not getattr(sys, "frozen", False):
+    # Source runs only. In the macOS .app this would put Contents/Frameworks first on sys.path, ahead of the
+    # Contents/Resources/cv2 folder OpenCV's loader adds, and "import cv2" would then find itself and fail.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from autopilot import APP_ID, APP_NAME, compat, paths  # noqa: E402
 
